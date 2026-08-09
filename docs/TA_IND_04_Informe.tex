@@ -1,0 +1,622 @@
+%=======================================================================
+% TA-IND-04 - Analisis de Rendimiento Paralelo aplicado al PFC
+% Aplicaciones Distribuidas (ISR-701) - Unidad 4
+%
+% Compilacion:  pdflatex -> biber -> pdflatex -> pdflatex
+%=======================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.5cm]{geometry}
+
+\usepackage{amsmath}      % equation, align
+\usepackage{booktabs}     % \toprule \midrule \bottomrule
+\usepackage{graphicx}     % \includegraphics
+\usepackage{siunitx}      % unidades de tiempo
+\usepackage{float}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, calc}
+\usepackage[hidelinks]{hyperref}
+
+\sisetup{output-decimal-marker={,}, group-separator={.}}
+
+\usepackage[backend=biber,style=ieee]{biblatex}
+\addbibresource{references.bib}
+
+% Permite compilar desde docs/ con las figuras un nivel arriba
+\graphicspath{{../figuras/}{figuras/}}
+
+\title{\textbf{TA-IND-04 --- Análisis de Rendimiento Paralelo\\
+aplicado al Proyecto Fin de Curso}}
+\author{Sánchez Pilaloa Andy Paúl}
+\date{\today}
+
+\begin{document}
+
+%=======================================================================
+% 1. PORTADA
+%=======================================================================
+\maketitle
+
+\begin{center}
+\small
+\begin{tabular}{ll}
+\textbf{Universidad:} & Universidad Técnica Estatal de Quevedo \\
+\textbf{Facultad:} & Ciencias de la Computación \\
+\textbf{Carrera:} & Ingeniería de Software \\
+\textbf{Asignatura:} & Aplicaciones Distribuidas (ISR-701) \\
+\textbf{Unidad:} & Unidad 4 --- Cómputo Paralelo y Distribuido \\
+\textbf{Estudiante:} & Sánchez Pilaloa Andy Paúl \\
+\textbf{Equipo de PE-U4:} & Lozano Morales José Alejandro, Sánchez Pilaloa Andy Paúl, \\
+& Urbina Romero Isaías Abraham \\
+\textbf{PFC de referencia:} & AGLS --- TiendaTech \\
+\textbf{Transformación de foco:} & T2 --- Agrupación y agregación \\
+\textbf{Período académico:} & 2026--2027 PPA \\
+\textbf{Docente:} & Gleiston C. Guerrero-Ulloa, M.Sc. \\
+\textbf{Repositorio:} & \url{https://github.com/AndySanchez2004/ta-ind-04} \\
+\end{tabular}
+\end{center}
+
+\vspace{0.4cm}
+
+%=======================================================================
+% 2. INTRODUCCION Y CONTEXTO   (~0,5 pag.)
+%=======================================================================
+\section{Introducción y contexto}
+
+El presente informe tiene como objetivo analizar críticamente los resultados
+obtenidos en la práctica PE-U4 sobre procesamiento paralelo y distribuido,
+contrastando las mediciones experimentales con la ley de Amdahl y la métrica de
+Karp-Flatt. El análisis no se limita a repetir los resultados de la práctica
+grupal, sino que busca identificar las causas del comportamiento observado,
+determinar las condiciones bajo las cuales el procesamiento distribuido resulta
+conveniente y establecer una propuesta de integración aplicable al Proyecto Fin
+de Curso (PFC).
+
+Los datos experimentales analizados proceden de la práctica grupal PE-U4,
+disponible en el repositorio
+\url{https://github.com/JoseLozanoMorales/pe-u4-spark-equipo-b},
+correspondiente al commit
+\texttt{ec7ef8fbb0c6f23da63fd070bd25b61e4f6e1c49}. Las ejecuciones se
+realizaron en Google Colab utilizando PySpark 3.5.0. En el experimento se
+compararon cinco transformaciones entre pandas y Spark y posteriormente se
+realizó un barrido de escalabilidad específico sobre la transformación T2,
+correspondiente a agrupación y agregación.
+
+El dominio de aplicación seleccionado para la transferencia de los resultados es
+TiendaTech, un sistema basado en microservicios orientado a la gestión de
+productos, carrito y pedidos. La transformación T2 fue seleccionada como foco
+porque las operaciones de agrupación y agregación sobre pedidos históricos
+pueden utilizarse para obtener indicadores de demanda por producto sin
+intervenir directamente en el procesamiento transaccional de las compras.
+
+Como medición adicional, se analizaron ejecuciones de T2 con $N=1$, $N=2$ y
+$N=4$ unidades de procesamiento. Esta medición permite estudiar el
+comportamiento del speedup interno de Spark, diferenciarlo de la comparación
+directa contra pandas y evaluar la aplicabilidad de la ley de Amdahl en las
+condiciones concretas del experimento.
+
+%=======================================================================
+% 3. ANALISIS PROPIO DE LOS RESULTADOS DE SPEEDUP   (~1,25 pag.)
+%=======================================================================
+\section{Análisis propio de los resultados de speedup}
+
+La ley de Amdahl~\cite{amdahl1967} establece el límite superior del speedup
+alcanzable al paralelizar un programa. Siendo $p$ la fracción paralelizable y
+$N$ el número de unidades de procesamiento:
+
+\begin{equation}
+S(N) = \frac{1}{(1-p) + \dfrac{p}{N}},
+\qquad
+S_{\max} = \lim_{N \to \infty} S(N) = \frac{1}{1-p}.
+\label{eq:amdahl}
+\end{equation}
+
+La eficiencia del paralelismo se define como
+
+\begin{equation}
+E(N) = \frac{S(N)}{N}.
+\label{eq:eficiencia}
+\end{equation}
+
+\subsection{Datos base}
+
+% TABLA OBLIGATORIA - completar con los datos de la corrida
+\begin{table}[H]
+\centering
+\caption{Tiempos medianos de ejecución y speedup obtenido en PE-U4.
+Medianas de cinco repeticiones.}
+\label{tab:datos_base}
+\small
+\begin{tabular}{llrrrr}
+\toprule
+\textbf{Id.} & \textbf{Transformación} & $T_{\text{pandas}}$ (\si{\second}) &
+$T_{\text{spark}}$ (\si{\second}) & $S$ & $E$ con $N=4$ \\
+\midrule
+T1 & Filtrado y selección        & 0,1029 & 0,8025 & 0,128 & 0,032 \\
+T2 & Agrupación y agregación     & 0,1304 & 0,7533 & 0,173 & 0,043 \\
+T3 & Join de DataFrames          & 1,5103 & 11,2780 & 0,134 & 0,033 \\
+T4 & Columna derivada compleja   & 0,3238 & 0,9345 & 0,347 & 0,087 \\
+T5 & Ordenamiento y top-N        & 0,4159 & 0,5157 & 0,806 & 0,202 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% TABLA DE ESCALADO DEL FOCO - completar con la salida de la celda 7
+\begin{table}[H]
+\centering
+\caption{Escalado de la transformación T2 con 1, 2 y 4 unidades de
+procesamiento.}
+\label{tab:escalado}
+\small
+\begin{tabular}{rrrrr}
+\toprule
+$N$ & $T_{\text{spark}}$ (\si{\second}) & $S(N)$ & $E = S/N$ & $e$ (Karp-Flatt) \\
+\midrule
+1 & 1,1554 & 1,000 & 1,000 & --- \\
+2 & 1,1480 & 1,006 & 0,503 & 0,987 \\
+4 & 0,5781 & 1,999 & 0,500 & 0,334 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Contraste con la predicción de Amdahl}
+
+El speedup de escalado interno se obtiene como cociente entre el tiempo con una
+unidad de procesamiento y el tiempo con $N$ unidades. Sustituyendo los valores
+de la Tabla~\ref{tab:escalado}:
+
+\begin{align}
+S(2) &= \frac{T(1)}{T(2)}
+      = \frac{\SI{1,1554}{\second}}{\SI{1,1480}{\second}} = 1{,}0064,
+\label{eq:s2} \\[4pt]
+S(4) &= \frac{T(1)}{T(4)}
+      = \frac{\SI{1,1554}{\second}}{\SI{0,5781}{\second}} = 1{,}9987.
+\label{eq:s4}
+\end{align}
+
+La fracción paralelizable se estima a partir de la medición con $N = 4$, punto
+de mayor paralelismo del barrido, como complemento de la fracción serial
+determinada por la ecuación~\eqref{eq:karpflatt}:
+
+\begin{equation}
+p = 1 - e(N{=}4) = 1 - 0{,}334 = 0{,}666.
+\label{eq:p_estimada}
+\end{equation}
+
+Aplicando la ecuación~\eqref{eq:amdahl} con este valor:
+
+\begin{equation}
+S_{\max} = \frac{1}{1-p} = \frac{1}{0{,}334} = 2{,}996.
+\label{eq:smax}
+\end{equation}
+
+La desviación relativa entre el speedup medido y el predicho por el modelo se
+calcula como $\Delta = (S_{\text{med}} - S_{\text{teo}}) / S_{\text{teo}}$,
+donde $S_{\text{teo}}$ resulta de evaluar la ecuación~\eqref{eq:amdahl} con
+$p = 0{,}666$. La Tabla~\ref{tab:desviacion} recoge el contraste.
+
+\begin{table}[H]
+\centering
+\caption{Desviación relativa entre el speedup medido y el predicho por la ley
+de Amdahl para la transformación T2.}
+\label{tab:desviacion}
+\small
+\begin{tabular}{rrrr}
+\toprule
+$N$ & $S_{\text{medido}}$ & $S_{\text{teórico}}$ & $\Delta$ (\%) \\
+\midrule
+1 & 1,0000 & 1,0000 & \phantom{$-$}0,00 \\
+2 & 1,0064 & 1,4995 & $-$32,88 \\
+4 & 1,9987 & 1,9986 & \phantom{$-$}0,00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La desviación nula en $N=4$ no indica que exista una coincidencia exacta con el
+modelo de Amdahl, sino que el parámetro $p$ fue estimado utilizando precisamente
+ese punto, según la ecuación~\eqref{eq:p_estimada}. Por esta razón, la curva del
+modelo pasa por dicho valor por construcción. En consecuencia, el resultado que
+permite evaluar mejor la diferencia entre el modelo y las mediciones es el
+correspondiente a $N=2$.
+
+Los resultados obtenidos no coinciden con el comportamiento esperado según
+Amdahl. El modelo establece que el rendimiento presenta mejoras decrecientes al
+aumentar los recursos, por lo que la mejora de $N=1$ a $N=2$ debería ser mayor
+que la obtenida de $N=2$ a $N=4$. Sin embargo, los datos de la
+Tabla~\ref{tab:escalado} muestran speedups de $1{,}006$ y $1{,}999$
+respectivamente, según las ecuaciones~\eqref{eq:s2} y~\eqref{eq:s4}, por lo que
+la mejora más significativa se produjo en la última configuración. La
+Tabla~\ref{tab:desviacion} cuantifica esta diferencia: en $N=2$ el speedup
+medido queda un $32{,}88\,\%$ por debajo del predicho por el modelo. La
+discrepancia, por tanto, se observa principalmente en la forma del
+comportamiento y no únicamente en el valor de los speedups.
+
+La mejora más significativa al pasar de $N=2$ a $N=4$ puede explicarse por una
+mejor utilización de los dos núcleos físicos disponibles frente a las ocho
+particiones configuradas. Con menos unidades de ejecución, las tareas se
+procesan en tandas y parte del tiempo se emplea esperando las operaciones de E/S
+asociadas al \textit{shuffle}; con cuatro hilos existe mayor posibilidad de
+solapar estas tareas con el procesamiento disponible.
+
+El valor $S = 0{,}173$ obtenido en la comparación de T2 frente a pandas
+(Tabla~\ref{tab:datos_base}) no puede ser explicado mediante la ley de Amdahl,
+debido a que el modelo supone una situación ideal sin sobrecarga adicional. En
+un entorno distribuido real existen costos asociados al inicio de la sesión,
+planificación de tareas, comunicación y serialización de datos, los cuales
+reducen el rendimiento efectivo de Spark frente a un procesamiento local. Por
+ello, el resultado observado evidencia el efecto de estas sobrecargas y debe
+interpretarse considerando las limitaciones del modelo ideal de
+Amdahl~\cite{hill2008}.
+
+Además, la sobrecarga fija estimada es $\beta = \SI{0,3197}{\second}$, según la
+Tabla~\ref{tab:ajuste}, mientras que pandas tarda solamente
+\SI{0,1304}{\second} en resolver T2 completa. Por tanto, el costo fijo de
+iniciar y ejecutar Spark supera en más del doble el tiempo total empleado por
+pandas en esta transformación.
+
+Finalmente, se utilizan dos medidas de speedup porque representan comparaciones
+diferentes. El speedup de la Tabla~\ref{tab:escalado} permite analizar cómo
+escala Spark consigo mismo cuando se incrementa el número de unidades de
+procesamiento, mientras que el valor de la Tabla~\ref{tab:datos_base} compara el
+rendimiento de dos motores de procesamiento diferentes, Spark y pandas. En
+consecuencia, únicamente el primer tipo de comparación corresponde directamente
+al análisis de escalabilidad que puede relacionarse con la ley de Amdahl.
+
+\subsection{Figura y su interpretación}
+
+% FIGURA PROPIA OBLIGATORIA - 300 DPI, ejes rotulados, curva teorica superpuesta
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_speedup.png}
+\caption{Escalado de la transformación T2 (agrupación y agregación). Panel
+superior: speedup medido frente a la curva teórica de Amdahl con
+$p = 0{,}666$ y al speedup ideal lineal. Panel inferior: eficiencia
+$E = S/N$ medida y teórica. Elaboración propia a partir de las mediciones
+del repositorio declarado; generada con \texttt{matplotlib} a 300~DPI
+mediante el script \texttt{generar\_figura.py} incluido en este repositorio.}
+\label{fig:speedup}
+\end{figure}
+
+La Figura~\ref{fig:speedup} evidencia que el comportamiento experimental se
+aleja de la predicción de Amdahl principalmente entre $N=1$ y $N=2$. En este
+tramo, el speedup permanece prácticamente plano y muy por debajo de la curva
+teórica, lo que indica que aumentar de una a dos unidades no produce un
+beneficio proporcional debido a los costos de ejecución del motor distribuido.
+En cambio, entre $N=2$ y $N=4$ la curva medida alcanza aproximadamente el valor
+teórico, produciendo un cruce en lugar de un acercamiento progresivo y
+asintótico. La eficiencia medida se estabiliza alrededor de $0{,}50$ para
+$N=2$ y $N=4$, mientras que la eficiencia teórica continúa disminuyendo al
+aumentar $N$. Este comportamiento muestra que, en el entorno evaluado, el
+modelo de Amdahl es útil como referencia del límite ideal, pero no describe por
+sí solo los efectos de la sobrecarga, la utilización de los recursos y la
+planificación de tareas del motor distribuido.
+
+%=======================================================================
+% 4. DIAGNOSTICO DE LA FRACCION NO ESCALABLE   (~0,75 pag.)
+%=======================================================================
+\section{Diagnóstico de la fracción no escalable}
+
+La métrica de Karp-Flatt~\cite{karp1990} determina experimentalmente la fracción
+serial a partir del speedup observado con $N$ unidades:
+
+\begin{equation}
+e = \frac{\dfrac{1}{S} - \dfrac{1}{N}}{1 - \dfrac{1}{N}},
+\qquad N > 1.
+\label{eq:karpflatt}
+\end{equation}
+
+Sustituyendo en la ecuación~\eqref{eq:karpflatt} los valores de speedup
+obtenidos en~\eqref{eq:s2} y~\eqref{eq:s4}:
+
+\begin{align}
+e(N{=}2) &= \frac{\dfrac{1}{1{,}0064} - \dfrac{1}{2}}{1 - \dfrac{1}{2}}
+          = \frac{0{,}9936 - 0{,}5000}{0{,}5000} = 0{,}987,
+\label{eq:e2} \\[6pt]
+e(N{=}4) &= \frac{\dfrac{1}{1{,}9987} - \dfrac{1}{4}}{1 - \dfrac{1}{4}}
+          = \frac{0{,}5003 - 0{,}2500}{0{,}7500} = 0{,}334.
+\label{eq:e4}
+\end{align}
+
+Los valores obtenidos mediante Karp-Flatt muestran una disminución de la
+fracción no escalable al aumentar el número de unidades de procesamiento: $e$
+pasa de $0{,}987$ con $N=2$ a $0{,}334$ con $N=4$, como se observa en las
+ecuaciones~\eqref{eq:e2} y~\eqref{eq:e4}. Esta tendencia no corresponde a una
+fracción serial constante propia del algoritmo ni a un incremento de la
+sobrecarga al aumentar los recursos. En este caso, la fracción serial aparente
+disminuye porque con $N=1$ y $N=2$ el motor se encuentra parcialmente
+infrautilizado, mientras que con $N=4$ puede aprovechar mejor las tareas
+disponibles. Por tanto, el comportamiento observado refleja tanto las
+características del procesamiento como las condiciones de ejecución del motor
+distribuido.
+
+Una primera fuente de no escalabilidad corresponde a la sobrecarga fija de la
+sesión distribuida. El parámetro $\beta = \SI{0,3197}{\second}$ obtenido en la
+Tabla~\ref{tab:ajuste} representa aproximadamente el $28\,\%$ del tiempo medido
+con $N=1$, por lo que constituye un costo que no desaparece al aumentar el
+paralelismo. Una segunda fuente está relacionada con la agregación parcial
+previa al \textit{shuffle}: la transformación T2 reduce los datos a
+aproximadamente 720 grupos antes de la redistribución, disminuyendo el volumen
+que debe atravesar la red~\cite{armbrust2015}. Esto ayuda a explicar que T2
+alcance un speedup de $1{,}999$ frente al comportamiento menos favorable
+observado en T3, cuyo speedup es $1{,}209$. Finalmente, el uso de ocho
+particiones fijas sobre dos núcleos físicos provoca que, con valores bajos de
+$N$, las tareas deban ejecutarse en tandas y puedan existir períodos de espera
+durante las operaciones de E/S del \textit{shuffle}; además, la planificación
+del DAG y la serialización entre la JVM y Python introducen costos adicionales
+en la ejecución distribuida~\cite{zaharia2012}.
+
+En consecuencia, la no escalabilidad observada no puede atribuirse
+exclusivamente al algoritmo de agrupación. La reducción previa de los datos
+favorece el escalado de T2, mientras que una parte importante de la pérdida de
+rendimiento procede del motor distribuido y de sus costos de ejecución, como el
+arranque de la sesión, planificación, particionado y comunicación. Los
+resultados sugieren que el valor de $e$ debe interpretarse como una medida de la
+fracción no escalable del sistema completo y no como una medición directa de la
+cantidad de código secuencial existente en la transformación.
+
+%=======================================================================
+% 5. PROPUESTA DE INTEGRACION AL PFC   (~1,0 pag.)
+%=======================================================================
+\section{Propuesta de integración al PFC}
+
+La integración propuesta para TiendaTech consiste en utilizar procesamiento
+distribuido para realizar periódicamente la agrupación y agregación histórica de
+los pedidos, con el objetivo de obtener indicadores de demanda por producto. El
+proceso tomaría como entrada los registros de pedidos y sus detalles,
+agrupándolos por producto y período para calcular cantidades vendidas, número de
+pedidos y valor acumulado. La ejecución se plantea como un proceso por lotes
+diario, de manera que durante períodos de baja actividad no se introduzca
+complejidad innecesaria en el flujo transaccional del sistema.
+
+La salida del procesamiento sería un conjunto de agregados históricos que
+identifique los productos con mayor volumen de ventas y permita detectar cambios
+en la demanda. Estos resultados podrían ser consumidos por el componente de
+inventario y por las funcionalidades de análisis administrativo de TiendaTech
+para apoyar decisiones como la priorización de reposición y la identificación de
+productos con alta o baja rotación. De esta manera, el procesamiento distribuido
+no se incorporaría directamente al camino crítico de una compra, sino como un
+proceso analítico independiente que utiliza los datos generados por los
+microservicios.
+
+Desde el punto de vista arquitectónico, la integración se ubicaría después de la
+capa de persistencia y del flujo transaccional de pedidos, tal como muestra la
+Figura~\ref{fig:integracion}. El servicio de pedidos continuaría registrando las
+operaciones mediante Spring Boot y PostgreSQL, mientras que un proceso analítico
+independiente extraería los datos históricos y ejecutaría la transformación T2
+mediante Spark. Los resultados agregados se almacenarían posteriormente en una
+estructura destinada a consulta analítica, evitando introducir dependencias
+directas entre el procesamiento distribuido y las operaciones transaccionales de
+los microservicios.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance = 8mm and 0mm,
+  caja/.style   = {rectangle, draw, rounded corners=2pt, align=center,
+                   text width=52mm, minimum height=11mm, font=\small},
+  trans/.style  = {caja, fill=blue!8,  draw=blue!45},
+  datos/.style  = {caja, fill=gray!10, draw=gray!55},
+  proc/.style   = {caja, fill=orange!12, draw=orange!60},
+  sal/.style    = {caja, fill=green!10, draw=green!45},
+  fl/.style     = {-{Stealth[length=2.4mm]}, thick, gray!65}
+]
+\node[trans] (svc)  {\textbf{pedidos-service}\\[1pt]
+                     \scriptsize Spring Boot --- capa transaccional};
+\node[datos, below=of svc] (db)
+                    {\textbf{PostgreSQL}\\[1pt]
+                     \scriptsize pedidos / detalle\_pedido / productos};
+\node[proc,  below=of db] (spark)
+                    {\textbf{Proceso por lotes --- Apache Spark}\\[1pt]
+                     \scriptsize Agrupación y agregación (T2)};
+\node[sal,   below=of spark] (agg)
+                    {\textbf{Agregados de demanda}\\[1pt]
+                     \scriptsize ventas por producto, cantidad, valor acumulado};
+\node[trans, below=of agg] (cons)
+                    {\textbf{Inventario / Administración}\\[1pt]
+                     \scriptsize reposición y rotación de productos};
+
+\draw[fl] (svc)   -- node[right=1mm, font=\scriptsize] {persistencia} (db);
+\draw[fl] (db)    -- node[right=1mm, font=\scriptsize] {extracción histórica diaria} (spark);
+\draw[fl] (spark) -- node[right=1mm, font=\scriptsize] {escritura de agregados} (agg);
+\draw[fl] (agg)   -- node[right=1mm, font=\scriptsize] {consulta analítica} (cons);
+
+\draw[dashed, gray!55] ($(db.south)+(-42mm,4mm)$) -- ($(db.south)+(42mm,4mm)$);
+\node[font=\scriptsize\itshape, gray!70, anchor=west]
+      at ($(db.south)+(-42mm,8mm)$) {flujo transaccional};
+\node[font=\scriptsize\itshape, gray!70, anchor=west]
+      at ($(db.south)+(-42mm,0mm)$) {procesamiento analítico};
+\end{tikzpicture}
+\caption{Punto de inserción del procesamiento distribuido en la arquitectura de
+TiendaTech. El proceso por lotes con Spark opera sobre los datos ya persistidos,
+sin intervenir en el camino crítico transaccional. Elaboración propia.}
+\label{fig:integracion}
+\end{figure}
+
+Se adopta un modelo por lotes debido a que el objetivo es analizar acumulaciones
+históricas de pedidos y no responder en tiempo real a cada transacción. Esta
+decisión reduce el impacto sobre los servicios transaccionales y permite
+ejecutar el procesamiento en horarios de menor demanda. La solución también
+conserva la separación de responsabilidades de la arquitectura de TiendaTech, ya
+que los microservicios continúan encargándose de las operaciones del negocio y
+Spark se utiliza únicamente para el procesamiento analítico de grandes
+volúmenes.
+
+%=======================================================================
+% 6. DIMENSIONAMIENTO Y VIABILIDAD   (~0,5 pag.)
+%=======================================================================
+\section{Dimensionamiento y viabilidad}
+
+Modelando el tiempo secuencial como $T_{\text{sec}}(n) = \alpha n$ y el
+distribuido como $T_{\text{dist}}(n) = \beta + \gamma n / N$, donde $\beta$
+agrupa la sobrecarga fija y $n$ es el número de registros, el motor distribuido
+resulta ventajoso cuando $T_{\text{dist}}(n) < T_{\text{sec}}(n)$, es decir:
+
+\begin{equation}
+n^{*} = \frac{\beta}{\alpha - \dfrac{\gamma}{N}},
+\qquad \text{válido si } \alpha > \frac{\gamma}{N}.
+\label{eq:umbral}
+\end{equation}
+
+Los parámetros se estimaron por mínimos cuadrados ordinarios sobre las medianas
+de cinco repeticiones, medidas para T2 sobre volúmenes de 50\,000, 100\,000,
+200\,000, 350\,000 y 520\,000 registros. El parámetro $\alpha$ se obtuvo por
+regresión forzada al origen, al ser despreciable el coste fijo del motor
+secuencial; $\beta$ y la pendiente del motor distribuido, por regresión lineal
+ordinaria con ordenada. La Tabla~\ref{tab:ajuste} recoge los valores obtenidos.
+
+\begin{table}[H]
+\centering
+\caption{Parámetros del modelo de costo estimados por mínimos cuadrados
+ordinarios sobre las mediciones propias de T2.}
+\label{tab:ajuste}
+\small
+\begin{tabular}{llrr}
+\toprule
+\textbf{Parámetro} & \textbf{Significado} & \textbf{Valor} & $R^2$ \\
+\midrule
+$\alpha$ & Costo por registro, motor secuencial   & \num{2,726e-7} \si{\second} & 0,930 \\
+$\beta$  & Sobrecarga fija, motor distribuido     & \SI{0,3197}{\second}        & 0,965 \\
+$\gamma$ & Costo por registro, motor distribuido  & \num{2,135e-6} \si{\second} & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La condición de validez de la ecuación~\eqref{eq:umbral} exige
+$\alpha > \gamma / N$. Con $N = 4$:
+
+\begin{equation}
+\frac{\gamma}{N} = \frac{\num{2,135e-6}}{4} = \num{5,338e-7}
+> \alpha = \num{2,726e-7},
+\label{eq:condicion}
+\end{equation}
+
+por lo que la condición \textbf{no se cumple} y no existe un umbral $n^{*}$
+finito para esta configuración.
+
+Esto significa que el costo marginal del procesamiento distribuido continúa siendo superior al del
+procesamiento secuencial, por lo que aumentar el volumen de datos no permite
+invertir la relación de rendimiento bajo las condiciones actuales. De hecho,
+$\gamma/\alpha \approx 7{,}83$, lo que muestra una diferencia importante en el
+costo marginal por registro.
+
+Para que la condición de ventaja distribuida pueda cumplirse se requiere
+$N > \gamma/\alpha$, es decir, aproximadamente $N > 7{,}83$. Por tanto, serían
+necesarias al menos ocho unidades de procesamiento reales, mientras que el
+experimento dispone únicamente de dos núcleos físicos. Con los recursos
+disponibles, la alternativa más adecuada por debajo de este umbral es mantener
+el procesamiento local para volúmenes pequeños y utilizar procesamiento
+distribuido únicamente cuando el crecimiento de los datos o la disponibilidad de
+recursos justifique su costo.
+
+Para una eventual implementación de esta capacidad en TiendaTech se considera
+adecuado un modelo IaaS en la nube, ya que permitiría disponer de máquinas
+virtuales con capacidad de cómputo ajustable y ampliar temporalmente el número
+de unidades de procesamiento cuando el volumen histórico lo
+requiera~\cite{dritsas2025}. Esta
+opción proporciona mayor control sobre la configuración de Spark y permite
+ejecutar los procesos por lotes sin modificar directamente los microservicios
+transaccionales. Sin embargo, deben considerarse como riesgos el costo variable
+de los recursos, la administración de la infraestructura, la transferencia de
+datos y la necesidad de proteger la información de pedidos durante su
+procesamiento.
+
+%=======================================================================
+% 7. POSTURA CRITICA Y ALTERNATIVAS   (~0,5 pag.)
+%=======================================================================
+\section{Postura crítica y alternativas}
+
+Los resultados obtenidos no justifican utilizar Apache Spark como motor
+principal de procesamiento para todas las operaciones de TiendaTech. En las
+condiciones experimentales actuales, Spark presenta una sobrecarga significativa
+frente al procesamiento local: para T2 se obtuvo $S = 0{,}173$ al compararlo con
+pandas, y el análisis de viabilidad mostró que no existe un $n^{*}$ finito con
+$N=4$. Por ello, Spark resulta técnicamente justificable como una capacidad
+futura para procesamiento analítico de grandes volúmenes, pero no como sustituto
+general del procesamiento transaccional ni como solución obligatoria para los
+volúmenes actuales.
+
+Una primera alternativa considerada es PostgreSQL mediante consultas de
+agrupación, particionado y vistas materializadas. Esta opción resulta adecuada
+para agregaciones periódicas sobre los datos que ya se encuentran almacenados en
+TiendaTech y evita introducir un motor distribuido adicional. Sin embargo, se
+descarta como solución de crecimiento a largo plazo para cargas analíticas mucho
+mayores, debido a que el procesamiento y almacenamiento continúan concentrados
+en la infraestructura de la base de datos transaccional y podrían competir con
+las operaciones de los microservicios.
+
+Una segunda alternativa es DuckDB, orientada al análisis local de datos mediante
+un motor columnar y de bajo costo de ejecución. Su simplicidad y ausencia de una
+infraestructura distribuida la hacen más apropiada que Spark para volúmenes
+pequeños o medianos. No obstante, se descarta como solución principal para el
+escenario de crecimiento planteado, ya que no ofrece el mismo modelo de escalado
+distribuido horizontal que se busca evaluar con Spark.
+
+La selección de una arquitectura de procesamiento debe considerar no solamente
+el rendimiento obtenido en una ejecución aislada, sino también factores como
+escalabilidad, costos, complejidad de integración y características de la carga
+de trabajo~\cite{elouataoui2026}. En el caso de TiendaTech, estos factores
+favorecen una estrategia híbrida en la que el procesamiento local se utilice
+para cargas pequeñas y Spark se reserve para escenarios donde el volumen de
+datos justifique la infraestructura distribuida.
+
+En consecuencia, la decisión propuesta es mantener el procesamiento
+transaccional en los microservicios y PostgreSQL, utilizar procesamiento local
+para cargas analíticas pequeñas y reservar Spark para ejecuciones históricas que
+alcancen un volumen suficiente para justificar la infraestructura adicional.
+Esta postura reconoce que la tecnología distribuida no es automáticamente más
+rápida y que su conveniencia depende del volumen de datos, la sobrecarga
+introducida y los recursos disponibles.
+
+%=======================================================================
+% 8. CONCLUSIONES   (~0,25 pag.)
+%=======================================================================
+\section{Conclusiones}
+
+\begin{enumerate}
+\item El comportamiento de T2 no siguió la tendencia de rendimientos
+decrecientes esperada por Amdahl, ya que el speedup pasó de $1{,}0064$ con
+$N=2$ a $1{,}9987$ con $N=4$. La Tabla~\ref{tab:desviacion} evidencia que la
+mayor discrepancia se presenta en $N=2$, donde el valor medido se encuentra un
+$32{,}88\,\%$ por debajo del valor teórico.
+
+\item La fracción no escalable aparente disminuyó de $e = 0{,}987$ a
+$e = 0{,}334$ al pasar de $N=2$ a $N=4$, lo que indica que una parte importante
+de la limitación observada proviene de las condiciones de ejecución y de la
+utilización del motor, y no únicamente del algoritmo. Además, la sobrecarga fija
+estimada de $\beta = \SI{0,3197}{\second}$ en la Tabla~\ref{tab:ajuste} confirma
+la existencia de un costo significativo asociado al procesamiento distribuido.
+
+\item La integración de Spark en TiendaTech debe realizarse de manera selectiva
+y orientada al procesamiento analítico de grandes volúmenes. El análisis de
+viabilidad muestra que se requieren al menos ocho unidades de procesamiento para
+cumplir la condición del modelo, mientras que la configuración evaluada dispone
+de dos núcleos físicos; por ello, se propone conservar el procesamiento local
+para cargas pequeñas y utilizar Spark por lotes cuando el crecimiento de los
+datos justifique su costo.
+\end{enumerate}
+
+%=======================================================================
+% 9. DECLARACION DE USO DE IA GENERATIVA
+%=======================================================================
+\section{Declaración de uso de inteligencia artificial generativa}
+
+% REVISAR QUE LA HERRAMIENTA DECLARADA SEA LA REALMENTE UTILIZADA.
+Se utilizó ChatGPT como herramienta de apoyo durante la
+elaboración del presente informe. Su uso se limitó a la generación y revisión de
+redacción, organización de algunos apartados, explicación de conceptos
+relacionados con las leyes de Amdahl y Karp-Flatt, y apoyo en la interpretación
+de los resultados obtenidos experimentalmente. La asistencia se aplicó
+principalmente en las secciones 2, 3, 4, 5, 6 y 7, manteniéndose los datos, las
+mediciones y las decisiones técnicas basados en el experimento realizado y en el
+análisis del estudiante.
+
+%=======================================================================
+% 10. REFERENCIAS
+%=======================================================================
+\printbibliography[title={Referencias}]
+
+\end{document}
