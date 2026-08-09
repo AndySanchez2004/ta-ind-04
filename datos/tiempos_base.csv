@@ -1,0 +1,9 @@
+seccion,id,descripcion,T_pandas_s,T_spark_s,N,S,E,e_karp_flatt
+comparativa,T1,Filtrado y seleccion,0.102893,0.802504,4,0.1282,0.0321,
+comparativa,T2,Agrupacion y agregacion,0.130419,0.753264,4,0.1731,0.0433,
+comparativa,T3,Join de DataFrames,1.510329,11.277967,4,0.1339,0.0335,
+comparativa,T4,Columna derivada compleja,0.323776,0.934518,4,0.3465,0.0866,
+comparativa,T5,Ordenamiento y top-N,0.415923,0.515745,4,0.8065,0.2016,
+escalado_foco,T2,Agrupacion y agregacion,,1.155351,1,1.0000,1.0000,
+escalado_foco,T2,Agrupacion y agregacion,,1.148031,2,1.0064,0.5032,0.9873
+escalado_foco,T2,Agrupacion y agregacion,,0.578065,4,1.9987,0.4997,0.3338
